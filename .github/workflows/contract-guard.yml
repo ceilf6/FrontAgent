@@ -21,9 +21,9 @@ jobs:
     # 正文是它自己生成的 release notes,也不会顺手改测试,因此任何碰
     # .github/workflows/ 的版本升级都必然红——一个永远红的 check 会训练维护者
     # 忽略 check,而不是提高安全性。dependabot 升级的把关交给 CODEOWNERS 的
-    # 人工审阅 + CI 这道必需门禁。repo-guard.yml 出于同样的理由跳过 dependabot。
+    # 人工审阅 + CI 这道必需门禁。
     #
-    # 判定用 PR 作者,而不是 repo-guard.yml 那样的
+    # 判定用 PR 作者,而不是
     # `github.actor != 'dependabot[bot]'`:维护者一旦对 dependabot 分支执行
     # update-branch 或补一次推送,actor 就变成维护者本人,用 actor 判定会让这道
     # 必然失败的门禁重新出现。作者字段不随推送者变化。

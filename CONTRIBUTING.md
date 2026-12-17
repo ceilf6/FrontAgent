@@ -1,6 +1,6 @@
 # Contributing To FrontAgent
 
-Thanks for helping improve FrontAgent. This repository uses a lightweight OSS Harness: local quality gates, GitNexus impact checks, CI, Repo Guard, and maintainer review. It does not use training-camp claim, score, progress-ledger, timeout-close, or auto-merge commands.
+Thanks for helping improve FrontAgent. This repository uses a lightweight OSS Harness: local quality gates, GitNexus impact checks, CI, and maintainer review. It does not use training-camp claim, score, progress-ledger, timeout-close, or auto-merge commands.
 
 ## Setup
 
@@ -67,4 +67,4 @@ If the documents conflict, ask maintainers instead of silently choosing a new ar
 
 ## Security
 
-Do not paste secrets into issues, PRs, tests, screenshots, or run logs. Workflows for fork PRs must not execute untrusted code with write tokens. Repo Guard is advisory; maintainers still decide merges.
+Do not paste secrets into issues, PRs, tests, screenshots, or run logs. Workflows for fork PRs must not execute untrusted code with write tokens. Maintainers decide merges.

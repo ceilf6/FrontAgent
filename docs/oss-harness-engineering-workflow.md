@@ -9,7 +9,7 @@ The workflow is adapted from prior maintainer Harness research, but it is scoped
 - Keep work small, reviewable, and independently verifiable.
 - Make authority documents explicit before code changes.
 - Require GitNexus impact evidence before risky edits and before final review.
-- Keep local gates, CI, Contract Guard, Repo Guard, and maintainer review aligned.
+- Keep local gates, CI, Contract Guard, and maintainer review aligned.
 - Preserve maintainer judgment as the final merge-readiness authority.
 
 ## Non-Goals
@@ -223,9 +223,9 @@ If expected behavior remains unclear, ask maintainers instead of silently choosi
 
 **Actions:**
 
-- Wait for GitHub Actions, Contract Guard, Repo Guard, Codex, Copilot, and maintainer feedback as applicable.
+- Wait for GitHub Actions, Contract Guard, Codex, Copilot, and maintainer feedback as applicable.
 - Treat CI and Contract Guard as minimum required checks.
-- Treat Repo Guard, Codex, Copilot, and other AI reviewers as advisory review-assist signals.
+- Treat Codex, Copilot, and other AI reviewers as advisory review-assist signals.
 - Address actionable review comments with follow-up commits.
 - Rerun relevant gates after follow-up changes.
 - Let maintainers decide merge readiness through normal GitHub review and branch protection.
@@ -268,7 +268,6 @@ also check whether to update:
 - Keep workflow YAML thin by invoking named package scripts.
 - Keep Contract Guard focused on critical skeleton changes and structured impact summaries.
 - Keep non-critical GitNexus results advisory.
-- Keep Repo Guard advisory, not a merge authority.
 - Do not change Harness policy without synchronized docs, scripts, and tests.
 
 ## Saveable Workflow Prompt
@@ -322,8 +321,8 @@ Phases:
    - For critical skeleton changes, fill GitNexus Impact Summary with risk level, critical skeleton changes, detect_changes plus query/context/impact, and verification.
 
 8. Review:
-   - Wait for CI, Contract Guard, Repo Guard, Codex/Copilot, and maintainer comments.
-   - Treat Repo Guard and AI comments as advisory.
+   - Wait for CI, Contract Guard, Codex/Copilot, and maintainer comments.
+   - Treat AI comments as advisory.
    - Address actionable review comments with follow-up commits and rerun relevant gates.
    - Maintainers decide merge readiness.
 

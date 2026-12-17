@@ -29,7 +29,7 @@ For non-trivial repository changes, use this loop:
 4. Implement the smallest reviewable change with focused tests.
 5. Run `pnpm quality:local` before pushing when feasible.
 6. Open a PR to `develop` with the PR template filled in, including the GitNexus impact summary for critical skeleton changes.
-7. Wait for GitHub Actions, Contract Guard, Repo Guard, Codex, Copilot, and maintainer review comments.
+7. Wait for GitHub Actions, Contract Guard, Codex, Copilot, and maintainer review comments.
 8. Address actionable review comments with follow-up commits, then rerun the relevant gates.
 9. Let maintainers decide merge readiness; do not add comment-triggered auto-merge behavior.
 

@@ -16,7 +16,7 @@ Issue or Discussion
 -> focused implementation and tests
 -> pnpm quality:local before pushing
 -> PR to develop with structured self-check
--> CI + Contract Guard + Repo Guard + maintainer review
+-> CI + Contract Guard + maintainer review
 -> maintainer merge
 ```
 
@@ -47,6 +47,6 @@ Agents working in this repository should:
 
 ## Review And Merge
 
-CI and Contract Guard provide minimum checks. Repo Guard provides advisory AI review. Maintainers decide whether to merge after reviewing product intent, design fit, tests, and risk.
+CI and Contract Guard provide minimum checks. Maintainers decide whether to merge after reviewing product intent, design fit, tests, and risk.
 
 This repository does not use `认领`, `score:*`, progress ledgers, `确认合并` auto-merge comments, or PR timeout-close automation.

@@ -5,6 +5,7 @@ import type { Message } from '../types.js';
 import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
+  FACTUAL_CONTENT_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
 import type { ErrorRecoveryPlan } from './schemas.js';
@@ -68,10 +69,11 @@ export async function generateCodeForFile(
     : '';
   const skillContextInfo = options.skillContext ? `\n# 内容技能\n${options.skillContext}\n` : '';
 
+  const taskRequirementInfo = options.task.trim() ? `- 原始任务: ${options.task.trim()}\n` : '';
   const system = `你是一位经验丰富的软件工程师。直接输出代码，不要任何解释或 markdown 标记。
 
 # 任务
-- 文件: ${options.filePath}
+${taskRequirementInfo}- 文件: ${options.filePath}
 - 语言: ${options.language}
 - 要求: ${options.codeDescription}
 ${existingModulesInfo}
@@ -98,7 +100,9 @@ ${EXTERNAL_KNOWLEDGE_PROTOCOL}
 
 ${SECURITY_DISCIPLINE}
 
-${CODE_MINIMALISM_DISCIPLINE}`;
+${CODE_MINIMALISM_DISCIPLINE}
+
+${FACTUAL_CONTENT_DISCIPLINE}`;
 
   const messages: Message[] = [
     {
@@ -167,7 +171,9 @@ ${EXTERNAL_KNOWLEDGE_PROTOCOL}
 
 ${SECURITY_DISCIPLINE}
 
-${CODE_MINIMALISM_DISCIPLINE}`;
+${CODE_MINIMALISM_DISCIPLINE}
+
+${FACTUAL_CONTENT_DISCIPLINE}`;
 
   const messages: Message[] = [
     {

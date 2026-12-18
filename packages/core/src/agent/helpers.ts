@@ -68,3 +68,19 @@ export function mergeRetrievalQuery(originalQuery: string, rewrittenQuery: strin
   const merged = `${original} ${rewritten}`.trim();
   return merged.length > 320 ? merged.slice(0, 320).trim() : merged;
 }
+
+export function normalizeCollectedFilePath(filePath: string): string {
+  return filePath
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(?:\.\/)+/, '');
+}
+
+const TASK_FILE_WRITE_NAMES = new Set(['create_file', 'apply_patch', 'write_file']);
+
+export function isTaskFileWriteStep(step: { action?: string; tool?: string }): boolean {
+  return (
+    (typeof step.action === 'string' && TASK_FILE_WRITE_NAMES.has(step.action)) ||
+    (typeof step.tool === 'string' && TASK_FILE_WRITE_NAMES.has(step.tool))
+  );
+}

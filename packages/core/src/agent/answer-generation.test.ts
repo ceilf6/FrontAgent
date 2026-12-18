@@ -90,3 +90,95 @@ describe('search downgrade warnings', () => {
     expect(prompt).toContain('不能');
   });
 });
+
+describe('task-written file provenance separation', () => {
+  it('separates files created or modified by the current task from pre-existing workspace files', async () => {
+    const { deps, generateText } = makeDeps();
+    const ctx = makeContext({
+      files: new Map([
+        ['src/existing.ts', 'export const real = true;'],
+        ['./preview.html', '<section id="repair"><h2>Repair details</h2></section>'],
+      ]),
+      taskWrittenFiles: new Set(['preview.html']),
+    });
+
+    await buildFinalOutput(deps, queryTask, noSteps, ctx);
+
+    const call = generateText.mock.calls[0]?.[0] as {
+      system: string;
+      messages: Array<{ content: string }>;
+    };
+    const userContent = call.messages[0]?.content ?? '';
+    const readSectionStart = userContent.indexOf('## 已读取文件');
+    const generatedSectionStart = userContent.indexOf('## 本次任务生成或修改的文件');
+
+    expect(readSectionStart).toBeGreaterThan(-1);
+    expect(generatedSectionStart).toBeGreaterThan(readSectionStart);
+    expect(userContent.slice(readSectionStart, generatedSectionStart)).toContain('src/existing.ts');
+    expect(userContent.slice(readSectionStart, generatedSectionStart)).not.toContain(
+      'preview.html',
+    );
+    expect(userContent.slice(generatedSectionStart)).toContain('./preview.html');
+    expect(userContent.slice(generatedSectionStart)).toContain('非既有工作区事实来源');
+    expect(call.system).toContain('本次任务生成或修改的文件');
+    expect(call.system).toContain('withheld');
+  });
+
+  it('detects recovery-created files via executedSteps even when not present in executionPlan.steps', async () => {
+    const { deps, generateText } = makeDeps();
+    const ctx = {
+      collectedContext: {
+        files: new Map([['preview.html', '<section id="review" hidden></section>']]),
+      },
+      executedSteps: [
+        {
+          stepId: 'recovery-1',
+          action: 'create_file',
+          tool: 'create_file',
+          params: { path: './preview.html' },
+          status: 'completed',
+          result: { success: true },
+        },
+      ],
+    } as unknown as ExecutionContext;
+
+    await buildFinalOutput(deps, queryTask, noSteps, ctx);
+
+    const call = generateText.mock.calls[0]?.[0] as {
+      messages: Array<{ content: string }>;
+    };
+    const userContent = call.messages[0]?.content ?? '';
+    expect(userContent).not.toContain('## 已读取文件');
+    expect(userContent).toContain('## 本次任务生成或修改的文件');
+    expect(userContent).toContain('preview.html');
+  });
+
+  it('does not classify a file as task-written when its write step failed', async () => {
+    const { deps, generateText } = makeDeps();
+    const ctx = {
+      collectedContext: {
+        files: new Map([['src/App.tsx', 'export const App = () => null;']]),
+      },
+      executedSteps: [
+        {
+          stepId: 'step-1',
+          action: 'create_file',
+          tool: 'create_file',
+          params: { path: 'src/App.tsx' },
+          status: 'completed',
+          result: { success: false, error: 'File already exists' },
+        },
+      ],
+    } as unknown as ExecutionContext;
+
+    await buildFinalOutput(deps, queryTask, noSteps, ctx);
+
+    const call = generateText.mock.calls[0]?.[0] as {
+      messages: Array<{ content: string }>;
+    };
+    const userContent = call.messages[0]?.content ?? '';
+    expect(userContent).toContain('## 已读取文件');
+    expect(userContent).toContain('src/App.tsx');
+    expect(userContent).not.toContain('## 本次任务生成或修改的文件');
+  });
+});

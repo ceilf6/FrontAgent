@@ -83,6 +83,8 @@ export interface AgentSessionSnapshot {
   factsSnapshot?: ProjectFactsSnapshot;
   /** 已读取文件内容（collectedContext.files），跨步骤代码生成上下文的载体 */
   files?: Record<string, string>;
+  /** 本次任务创建或修改过的文件路径列表，用于区分工作区既有文件与本任务产物 */
+  taskWrittenFiles?: string[];
 }
 
 export interface AgentSecurityConfig extends SecurityConfig {
@@ -645,6 +647,8 @@ export interface ProjectFactsMergeResult {
 export interface ContextInfo {
   /** 已读取的文件 */
   files: Map<string, string>;
+  /** 本次任务创建或修改过的文件路径集合（规范化相对路径） */
+  taskWrittenFiles?: Set<string>;
   /** 页面结构（如果有） */
   pageStructure?: unknown;
   /** RAG 检索结果 */

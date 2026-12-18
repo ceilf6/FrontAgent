@@ -230,6 +230,45 @@ describe('createOnStepComplete', () => {
     expect(files.size).toBe(0);
   });
 
+  it('tracks normalized taskWrittenFiles on successful file writes and keeps them across later reads', () => {
+    const deps = makeDeps();
+    const task = makeTask();
+    const validations: ValidationResult[] = [];
+    const files = new Map<string, string>();
+    const taskWrittenFiles = new Set<string>();
+    const onStepComplete = createOnStepComplete(
+      // biome-ignore lint/suspicious/noExplicitAny: structural fake for contract test
+      deps as any,
+      task,
+      { collectedContext: { files, taskWrittenFiles } },
+      validations,
+    );
+
+    const createStep = makeStep({
+      action: 'create_file',
+      tool: 'create_file',
+      params: { path: './preview.html', content: '<main></main>' },
+    });
+    onStepComplete(createStep, makeOutput({ success: true, output: { content: '<main></main>' } }));
+
+    const readStep = makeStep({
+      action: 'read_file',
+      tool: 'read_file',
+      params: { path: 'preview.html' },
+    });
+    onStepComplete(readStep, makeOutput({ success: true, output: { content: '<main></main>' } }));
+
+    const failedWriteStep = makeStep({
+      action: 'apply_patch',
+      tool: 'apply_patch',
+      params: { path: 'src/untouched.ts' },
+    });
+    onStepComplete(failedWriteStep, makeOutput({ success: false, error: 'permission denied' }));
+
+    expect(taskWrittenFiles.has('preview.html')).toBe(true);
+    expect(taskWrittenFiles.has('src/untouched.ts')).toBe(false);
+  });
+
   it('falls back to "Unknown error" when a failed step has no error message', () => {
     const { deps, task, step, onStepComplete } = setup();
 

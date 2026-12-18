@@ -16,6 +16,7 @@ import type {
   FilesenseNavigationIntent,
   SubAgentConfig,
 } from '../types.js';
+import { isTaskFileWriteStep, normalizeCollectedFilePath } from './helpers.js';
 import type { PhaseCheckDeps } from './phase-checks.js';
 import {
   checkMissingNpmDependencies,
@@ -40,7 +41,12 @@ export interface StepCallbackDeps {
 export function createOnStepComplete(
   deps: StepCallbackDeps,
   task: AgentTask,
-  executionContext: { collectedContext: { files: Map<string, string> } },
+  executionContext: {
+    collectedContext: {
+      files: Map<string, string>;
+      taskWrittenFiles?: Set<string>;
+    };
+  },
   validations: ValidationResult[],
 ): (step: ExecutionStep, output: ExecutorOutput) => void {
   return (step, output) => {
@@ -93,6 +99,16 @@ export function createOnStepComplete(
           executionContext.collectedContext.files.set(filePath, result.content as string);
           deps.debugLog(`[Agent] Added read file to context: ${filePath}`);
         }
+      }
+
+      if (
+        isTaskFileWriteStep(step) &&
+        typeof step.params.path === 'string' &&
+        step.params.path.trim()
+      ) {
+        executionContext.collectedContext.taskWrittenFiles?.add(
+          normalizeCollectedFilePath(step.params.path),
+        );
       }
 
       if (step.action === 'create_file' && step.params.path) {

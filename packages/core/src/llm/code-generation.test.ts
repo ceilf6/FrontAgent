@@ -7,6 +7,7 @@ import {
 import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
+  FACTUAL_CONTENT_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
 
@@ -315,6 +316,50 @@ describe('code-generation system prompts', () => {
     const system = captured.value ?? '';
     expect(system).toContain(CODE_MINIMALISM_DISCIPLINE);
     for (const phrase of MINIMALISM_KEY_PHRASES) {
+      expect(system).toContain(phrase);
+    }
+  });
+
+  const FACTUAL_KEY_PHRASES = ['不编造真实感业务事实', '中性占位', 'withheld', '按用户要求填充'];
+
+  it('generateCodeForFile forwards original task requirements and injects FACTUAL_CONTENT_DISCIPLINE', async () => {
+    const captured: { value?: string } = {};
+    const task =
+      'The short record below has all material for this task. Review details are withheld until user proceeds.';
+    await generateCodeForFile(
+      {
+        task,
+        filePath: 'preview.html',
+        codeDescription: 'render three preview sections',
+        context: '',
+        language: 'html',
+      },
+      makeDeps(captured),
+    );
+
+    const system = captured.value ?? '';
+    expect(system).toContain(task);
+    expect(system).toContain(FACTUAL_CONTENT_DISCIPLINE);
+    for (const phrase of FACTUAL_KEY_PHRASES) {
+      expect(system).toContain(phrase);
+    }
+  });
+
+  it('generateModifiedCode injects FACTUAL_CONTENT_DISCIPLINE into its system prompt', async () => {
+    const captured: { value?: string } = {};
+    await generateModifiedCode(
+      {
+        originalCode: '<section id="review"></section>',
+        changeDescription: 'keep review details hidden until user proceeds',
+        filePath: 'preview.html',
+        language: 'html',
+      },
+      makeDeps(captured),
+    );
+
+    const system = captured.value ?? '';
+    expect(system).toContain(FACTUAL_CONTENT_DISCIPLINE);
+    for (const phrase of FACTUAL_KEY_PHRASES) {
       expect(system).toContain(phrase);
     }
   });

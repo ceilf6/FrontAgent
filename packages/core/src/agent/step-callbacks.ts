@@ -24,6 +24,10 @@ import {
   runTypeCheck,
   shouldRunPhaseChecks,
 } from './phase-checks.js';
+import {
+  deriveTaskDeliveryContract,
+  enforceTaskDeliveryContractOnSteps,
+} from './task-delivery-contract.js';
 
 export interface StepCallbackDeps {
   contextManager: ContextManager;
@@ -198,7 +202,7 @@ export function createOnPhaseError(
     }
 
     const recoveryStepIds = recoveryPlan.recoverySteps.map(() => generateId('recovery-step'));
-    const recoverySteps: ExecutionStep[] = recoveryPlan.recoverySteps.map((step, idx) => ({
+    const rawRecoverySteps: ExecutionStep[] = recoveryPlan.recoverySteps.map((step, idx) => ({
       stepId: recoveryStepIds[idx],
       description: step.description,
       action: step.action as ActionType,
@@ -209,6 +213,10 @@ export function createOnPhaseError(
       status: 'pending' as const,
       phase: step.phase,
     }));
+    const recoverySteps = enforceTaskDeliveryContractOnSteps(
+      rawRecoverySteps,
+      deriveTaskDeliveryContract(task),
+    );
 
     deps.debugLog(`[Agent] Generated ${recoverySteps.length} recovery steps`);
     deps.emitStatus(`恢复计划生成完成：${phase}`, `恢复步骤 ${recoverySteps.length} 个`);

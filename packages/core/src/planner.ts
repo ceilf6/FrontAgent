@@ -13,6 +13,10 @@ import type {
   ValidationRule,
 } from '@frontagent/shared';
 import { generateId, logger } from '@frontagent/shared';
+import {
+  deriveTaskDeliveryContract,
+  enforceTaskDeliveryContractOnSteps,
+} from './agent/task-delivery-contract.js';
 import { stripLLMRequestTag } from './llm/llm-request-error.js';
 import { type GeneratedPlan, LLMService } from './llm.js';
 import { injectRepositoryManagementPhase } from './planner-phase-helpers.js';
@@ -147,6 +151,7 @@ export class Planner {
     context: PlannerContextSnapshot,
     _messages: Message[],
   ): Promise<ExecutionPlan | null> {
+    const deliveryContract = deriveTaskDeliveryContract(task);
     let steps: ExecutionStep[];
 
     if (this.config.useLLM) {
@@ -176,6 +181,8 @@ export class Planner {
       steps = this.generateStepsForTask(task, context);
     }
 
+    steps = enforceTaskDeliveryContractOnSteps(steps, deliveryContract);
+
     // 在验收阶段之后追加仓库管理阶段（仅在有代码变更步骤时启用）
     steps = this.skills.injectPhaseSteps(
       task,
@@ -186,7 +193,7 @@ export class Planner {
       context.filesense,
     );
 
-    if (steps.length === 0) {
+    if (steps.length === 0 && task.type !== 'query') {
       return null;
     }
 
@@ -213,6 +220,16 @@ export class Planner {
 
     // 添加任务类型
     contextParts.push(`任务类型: ${task.type}`);
+    const deliveryContract = deriveTaskDeliveryContract(task);
+    if (deliveryContract.inlineOnly) {
+      contextParts.push(
+        '交付约束: 用户仅请求在聊天回复中获得代码/HTML 片段或指定元素，严禁调用 create_file / apply_patch 创建或修改任何工作区文件，严禁执行 run_command / browser_* 或阶段7-仓库管理；若无需读取现有文件即可根据任务描述直接生成片段，请返回空步骤列表（stepOutlines: [] / steps: []）。',
+      );
+    } else if (!deliveryContract.allowRepositoryManagement) {
+      contextParts.push(
+        '仓库管理约束: 用户未要求执行 Git 提交、推送或创建 PR，严禁生成阶段7-仓库管理或任何 git commit / git push / gh pr 步骤。',
+      );
+    }
 
     // 添加工作目录
     if (task.context?.workingDirectory) {
@@ -526,7 +543,7 @@ export class Planner {
       );
     }
 
-    if (steps.length === 0) {
+    if (steps.length === 0 && !deriveTaskDeliveryContract(task).inlineOnly) {
       steps.push(
         this.createStep({
           description: '搜索相关代码',

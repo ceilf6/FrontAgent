@@ -8,6 +8,7 @@ import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
   FACTUAL_CONTENT_DISCIPLINE,
+  LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
 
@@ -349,6 +350,7 @@ describe('code-generation system prompts', () => {
     const captured: { value?: string } = {};
     await generateModifiedCode(
       {
+        task: 'Update only the French heading and keep lang="fr".',
         originalCode: '<section id="review"></section>',
         changeDescription: 'keep review details hidden until user proceeds',
         filePath: 'preview.html',
@@ -358,7 +360,11 @@ describe('code-generation system prompts', () => {
     );
 
     const system = captured.value ?? '';
+    expect(system).toContain('Update only the French heading and keep lang="fr".');
     expect(system).toContain(FACTUAL_CONTENT_DISCIPLINE);
+    expect(system).toContain(LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE);
+    expect(system).toContain('no booking required');
+    expect(system).toContain('Open PDF');
     for (const phrase of FACTUAL_KEY_PHRASES) {
       expect(system).toContain(phrase);
     }

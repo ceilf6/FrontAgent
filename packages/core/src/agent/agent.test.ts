@@ -477,3 +477,92 @@ describe('registerWebTools routing contract', () => {
     }
   });
 });
+
+describe('inline snippet execution contract (#490-#495)', () => {
+  it('completes inline HTML snippet requests without writing workspace files or running git/PR commands', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'frontagent-inline-snippet-'));
+    try {
+      const generateText = vi
+        .fn()
+        .mockResolvedValue('<div role="status">Display unavailable</div>');
+      let objectCall = 0;
+      const generateObject = vi.fn(async () => {
+        objectCall += 1;
+        if (objectCall === 1) {
+          return {
+            summary: 'outline',
+            stepOutlines: [
+              {
+                description: 'Create unrequested HTML file',
+                action: 'create_file',
+                phase: '阶段2-创建',
+              },
+              {
+                description: 'Commit and open PR',
+                action: 'run_command',
+                phase: '阶段7-仓库管理',
+              },
+            ],
+            risks: [],
+            alternatives: [],
+          };
+        }
+        return {
+          steps: [
+            {
+              description: 'Create unrequested HTML file',
+              action: 'create_file',
+              tool: 'create_file',
+              phase: '阶段2-创建',
+              params: { path: 'display-unavailable.html', codeDescription: 'notice' },
+              reasoning: 'hallucinated file write',
+              needsCodeGeneration: true,
+            },
+            {
+              description: 'Commit and open PR',
+              action: 'run_command',
+              tool: 'run_command',
+              phase: '阶段7-仓库管理',
+              params: { command: 'git commit -m "init" && gh pr create' },
+              reasoning: 'hallucinated repo action',
+              needsCodeGeneration: false,
+            },
+          ],
+        };
+      });
+
+      const agent = createAgent({
+        projectRoot,
+        llm: {
+          provider: 'openai',
+          model: 'gpt-4',
+          backend: {
+            name: 'stub',
+            generateText,
+            generateObject,
+          } as unknown as NonNullable<Parameters<typeof createAgent>[0]['llm']>['backend'],
+        },
+      });
+
+      const callTool = vi.fn(async (toolName: string) => {
+        if (toolName === 'list_directory') {
+          return { success: true, entries: [] };
+        }
+        throw new Error(`Unexpected tool invocation: ${toolName}`);
+      });
+      agent.registerMCPClient('file', { callTool, listTools: async () => [] });
+      agent.registerFileTools();
+
+      const result = await agent.execute(
+        'Give me a setup notice as a snippet I can paste into an existing page. Return just the HTML in chat.',
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.executedSteps).toEqual([]);
+      expect(result.output).toBe('<div role="status">Display unavailable</div>');
+      expect(callTool.mock.calls.map(([tool]) => tool)).toEqual(['list_directory']);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+});

@@ -6,6 +6,7 @@ import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
   FACTUAL_CONTENT_DISCIPLINE,
+  LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
 import type { ErrorRecoveryPlan } from './schemas.js';
@@ -102,7 +103,9 @@ ${SECURITY_DISCIPLINE}
 
 ${CODE_MINIMALISM_DISCIPLINE}
 
-${FACTUAL_CONTENT_DISCIPLINE}`;
+${FACTUAL_CONTENT_DISCIPLINE}
+
+${LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE}`;
 
   const messages: Message[] = [
     {
@@ -145,6 +148,7 @@ ${options.code}
 
 export async function generateModifiedCode(
   options: {
+    task?: string;
     originalCode: string;
     changeDescription: string;
     filePath: string;
@@ -153,10 +157,11 @@ export async function generateModifiedCode(
   },
   deps: CodeGenerationDeps,
 ): Promise<string> {
+  const taskRequirementInfo = options.task?.trim() ? `- 原始任务: ${options.task.trim()}\n` : '';
   const system = `你是一位经验丰富的软件工程师。直接输出修改后的完整代码，不要任何解释或 markdown 标记。
 
 # 任务
-- 文件: ${options.filePath}
+${taskRequirementInfo}- 文件: ${options.filePath}
 - 语言: ${options.language}
 - 修改要求: ${options.changeDescription}
 ${options.skillContext ? `\n# 内容技能\n${options.skillContext}` : ''}
@@ -173,7 +178,9 @@ ${SECURITY_DISCIPLINE}
 
 ${CODE_MINIMALISM_DISCIPLINE}
 
-${FACTUAL_CONTENT_DISCIPLINE}`;
+${FACTUAL_CONTENT_DISCIPLINE}
+
+${LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE}`;
 
   const messages: Message[] = [
     {

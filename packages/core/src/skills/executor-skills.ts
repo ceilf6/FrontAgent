@@ -263,6 +263,7 @@ function createApplyPatchSkill(runtime: ExecutorSkillRuntime): ExecutorActionSki
 
       t0 = performance.now();
       const modifiedCode = await runtime.llmService.generateModifiedCode({
+        task: context.task.description,
         originalCode,
         changeDescription,
         filePath,

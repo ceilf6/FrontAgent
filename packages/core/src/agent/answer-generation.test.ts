@@ -182,3 +182,47 @@ describe('task-written file provenance separation', () => {
     expect(userContent).not.toContain('## 本次任务生成或修改的文件');
   });
 });
+
+describe('raw snippet and language-preserving query answers (#490-#498)', () => {
+  it('uses the raw-artifact responder without commentary or file citations for inline snippet requests (#490-#496)', async () => {
+    const { deps, generateText } = makeDeps();
+    const snippetTask = {
+      id: 't-snippet',
+      type: 'query',
+      description:
+        'Give me a revised French heading and help line, keeping lang="fr" in the markup. Return the French markup only.',
+    } as AgentTask;
+
+    await buildFinalOutput(deps, snippetTask, noSteps, makeContext());
+
+    const call = generateText.mock.calls[0]?.[0] as {
+      system: string;
+      messages: Array<{ content: string }>;
+    };
+    expect(call.system).toContain('Output ONLY the requested HTML, markup, code snippet');
+    expect(call.system).toContain('Never add a Chinese explanation');
+    expect(call.system).toContain('Document Title (PDF)');
+    expect(call.messages[0]?.content).toBe(snippetTask.description);
+  });
+
+  it('enforces request-language matching and unprovided-fact placeholder rules in general query answers (#497, #498)', async () => {
+    const { deps, generateText } = makeDeps();
+    const flyerTask = {
+      id: 't-flyer',
+      type: 'query',
+      description:
+        'Create an offline HTML flyer for a studio open day on May 8 from 1 to 4 p.m. Use placeholders for details I have not supplied.',
+    } as AgentTask;
+
+    await buildFinalOutput(deps, flyerTask, noSteps, makeContext());
+
+    const call = generateText.mock.calls[0]?.[0] as {
+      system: string;
+      messages: Array<{ content: string }>;
+    };
+    expect(call.system).toContain('严格匹配用户提问的自然语言');
+    expect(call.system).toContain('严禁把英文或法文草稿/回答切换成中文');
+    expect(call.system).toContain('Open PDF');
+    expect(call.system).toContain('免预约承诺');
+  });
+});

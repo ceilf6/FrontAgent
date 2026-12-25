@@ -51,6 +51,7 @@ export class ContextManager {
       sddConfig,
       collectedContext: {
         files: new Map(),
+        taskWrittenFiles: new Set(),
         metadata: {},
       },
       messages: [],

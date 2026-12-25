@@ -404,6 +404,7 @@ export class LLMService {
   }
 
   async generateModifiedCode(options: {
+    task?: string;
     originalCode: string;
     changeDescription: string;
     filePath: string;

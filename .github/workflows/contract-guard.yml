@@ -21,9 +21,9 @@ jobs:
     # 正文是它自己生成的 release notes,也不会顺手改测试,因此任何碰
     # .github/workflows/ 的版本升级都必然红——一个永远红的 check 会训练维护者
     # 忽略 check,而不是提高安全性。dependabot 升级的把关交给 CODEOWNERS 的
-    # 人工审阅 + CI 这道必需门禁。repo-guard.yml 出于同样的理由跳过 dependabot。
+    # 人工审阅 + CI 这道必需门禁。
     #
-    # 判定用 PR 作者,而不是 repo-guard.yml 那样的
+    # 判定用 PR 作者,而不是
     # `github.actor != 'dependabot[bot]'`:维护者一旦对 dependabot 分支执行
     # update-branch 或补一次推送,actor 就变成维护者本人,用 actor 判定会让这道
     # 必然失败的门禁重新出现。作者字段不随推送者变化。
@@ -34,13 +34,13 @@ jobs:
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271  # v6.0.9
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm

@@ -299,7 +299,10 @@ test('package exposes required OSS Harness scripts', () => {
   // 一度需要打补丁才能用(见 057aa6a)。升级必须是一次经审阅的改动,而不是
   // 某次 lockfile 刷新的副产物——`patchedDependencies` 必须保持为空,否则
   // 说明又退回到打补丁的状态。
-  assert.equal(pkg.devDependencies.gitnexus, '1.6.9');
+  assert.equal(pkg.devDependencies.gitnexus, '1.6.12');
+  assert.equal(pkg.devDependencies['@biomejs/biome'], '2.6.3');
+  const biomeConfig = JSON.parse(readFileSync('biome.json', 'utf8'));
+  assert.equal(biomeConfig.$schema, 'https://biomejs.dev/schemas/2.6.3/schema.json');
   assert.equal(pkg.pnpm.patchedDependencies, undefined);
   assert.equal(pkg.scripts.prepare, 'pnpm hooks:install');
   assert.equal(pkg.scripts['hooks:install'], 'node scripts/workflows/install-hooks.mjs');
@@ -407,6 +410,32 @@ test('CI and contract guard target develop and call named quality scripts', () =
   assert.match(contractGuard, /GITNEXUS_IMPACT_SUMMARY/u);
 });
 
+test('Node setup restores pnpm cache between pnpm setup and frozen install', () => {
+  for (const file of ['ci.yml', 'contract-guard.yml', 'release.yml']) {
+    const workflow = readFileSync(join('.github/workflows', file), 'utf8');
+    const jobs = workflow
+      .split(/\n {2}[\w-]+:\s*\n/u)
+      .filter((job) => job.includes('uses: actions/setup-node@'));
+    assert.ok(jobs.length > 0, `${file} has no Node setup job`);
+    for (const job of jobs) {
+      const pnpmSetup = job.indexOf('uses: pnpm/action-setup@');
+      const nodeSetup = job.indexOf('uses: actions/setup-node@');
+      const install = job.indexOf('run: pnpm install --frozen-lockfile');
+      assert.ok(
+        pnpmSetup >= 0 && pnpmSetup < nodeSetup,
+        `${file} must install pnpm before caching`,
+      );
+      assert.ok(install > nodeSetup, `${file} must install dependencies after Node setup`);
+      const setupStep = /uses: actions\/setup-node@[^\n]*\n([\s\S]*?)(?=\n {6}- |$)/u.exec(
+        job,
+      )?.[1];
+      assert.ok(setupStep, `${file} has no Node setup inputs`);
+      assert.match(setupStep, /^\s+node-version:\s*\S+/mu);
+      assert.match(setupStep, /^\s+cache:\s*pnpm\s*$/mu);
+    }
+  }
+});
+
 // Contract Guard 对 critical 文件同时要求「同 PR 有 scripts/tests/ 契约测试」和
 // 「PR 正文里的结构化 impact summary」;dependabot 两样都给不出,所以每一次碰
 // .github/workflows/ 的版本升级都会红。跳过判定必须挂在 PR 作者上而不是
@@ -426,9 +455,7 @@ test('contract guard skips dependabot-authored PRs by author, not actor', () => 
     /if:\s*github\.event\.pull_request\.user\.login\s*!=\s*'dependabot\[bot\]'/u,
     'contract guard must skip dependabot PRs, keyed on the PR author',
   );
-  // 不带 `if:` 前缀:repo-guard.yml 用的是 `if: >` 换行的多行形式,而那正是
-  // 「向 repo-guard.yml 拼写看齐」时最可能被复制过来的写法;要求 `if:` 紧跟
-  // github.actor 会让它静默通过这条断言。
+  // 不带 `if:` 前缀:`if: >` 换行的多行形式若要求 `if:` 紧跟 github.actor 会静默通过这条断言。
   assert.doesNotMatch(
     contractGuard,
     /github\.actor\s*!=\s*'dependabot\[bot\]'/u,
@@ -442,12 +469,8 @@ test('contract guard skips dependabot-authored PRs by author, not actor', () => 
   ]);
 });
 
-// #437 的机制:`actions/checkout@v4` 这条**移动的 tag** 悄悄改了行为(开始拒绝
-// pull_request_target 下的 fork checkout),Repo Guard 在我们这边零改动的情况下对
-// 每个 fork PR 全红。#438 补的回归测试断言的是 workflow **文本**,而 GitHub Actions
-// 对未知的 `with:` 键只告警不失败——tag 再动一次、把 `allow-unsafe-pr-checkout`
-// 改名或删掉,fork PR 会在 checkout 处坏掉而 test:workflows 照旧全绿,正是藏住
-// #437 的那套机制。所以这里要求的是 SHA,不是「某个 tag 名」。
+// 第三方 Action 必须固定到 40 位 commit SHA 并附带尾注版本号:移动的 tag 可在不改动
+// 本仓代码的情况下改变 checkout 或权限行为,而仅靠文本断言无法拦截未知输入告警。
 test('third-party actions are pinned to a commit SHA', () => {
   // .yaml 也是合法的 workflow 后缀；只收 .yml 会让一个新增的 x.yaml 静默豁免整条规则。
   //
@@ -457,10 +480,6 @@ test('third-party actions are pinned to a commit SHA', () => {
   const workflows = readdirSync('.github/workflows').filter((file) => /\.ya?ml$/u.test(file));
   assert.ok(workflows.length > 0, 'no workflows found');
 
-  // 第一方 action 例外:仓库自己控制它,钉 SHA 意味着 repo-guard 每次改动都要回来
-  // 提一个 bump PR。它确实也是移动 ref,且跑在带 secrets 的自托管 runner 上——
-  // 要不要一并钉住是维护者的策略决定,不在本条断言的范围内(#440)。
-  const FIRST_PARTY_UNPINNED = new Set(['ceilf6/repo-guard@main']);
   const pinned = /^[0-9a-f]{40}$/u;
 
   const offenders = [];
@@ -473,7 +492,6 @@ test('third-party actions are pinned to a commit SHA', () => {
       // 本地 action / reusable workflow（`uses: ./.github/actions/foo`）没有 @ref，
       // 结构上就钉不了 SHA；它们是本仓库的代码，不存在第三方漂移。
       if (owner.startsWith('./')) continue;
-      if (FIRST_PARTY_UNPINNED.has(owner)) continue;
       if (!pinned.test(ref)) offenders.push(`${file}: ${owner}`);
       // 光有 SHA 读不出这是哪个版本,升级时无从判断跨了多少。要求尾注版本号。
       // 锚定到 SHA 之后的注释:不锚定的话,行内任何位置出现的数字(比如一句
@@ -515,7 +533,7 @@ test('desktop release workflow publishes per-platform zips on version tags', () 
   const config = readFileSync('apps/desktop/electron-builder.yml', 'utf8');
 
   // Triggers: version tags publish; pull_request/dispatch build artifacts only.
-  assert.match(release, /tags:\s*\['v\*'\]/u);
+  assert.match(release, /tags:\s*\[(['"])v\*\1\]/u);
   assert.match(release, /pull_request:/u);
   assert.match(release, /workflow_dispatch:/u);
   // Build the zip on all three desktop OSes, building the workspace spine first.
@@ -540,6 +558,25 @@ test('desktop release workflow publishes per-platform zips on version tags', () 
   assert.match(config, /linux:\s*\n\s*target:\s*zip/u);
   assert.match(config, /mac:\s*\n\s*target:\s*zip/u);
   assert.match(config, /win:\s*\n\s*target:\s*zip/u);
+});
+
+test('desktop release downloads all platform artifacts into the release asset directory', () => {
+  const release = readFileSync('.github/workflows/release.yml', 'utf8');
+  const downloadStep = /uses: actions\/download-artifact@[^\n]*\n([\s\S]*?)(?=\n {6}- |$)/u.exec(
+    release,
+  )?.[1];
+  const publishStep = /uses: softprops\/action-gh-release@[^\n]*\n([\s\S]*?)(?=\n {6}- |$)/u.exec(
+    release,
+  )?.[1];
+  assert.ok(downloadStep, 'release has no artifact download step');
+  assert.ok(publishStep, 'release has no asset publishing step');
+  assert.match(downloadStep, /merge-multiple:\s*true/u);
+  assert.doesNotMatch(downloadStep, /^\s+(?:name|artifact-ids|pattern|repository|run-id):/mu);
+  assert.doesNotMatch(downloadStep, /skip-decompress:\s*true/u);
+  const downloadPath = /^\s+path:\s*(\S+)/mu.exec(downloadStep)?.[1];
+  const releaseAssets = /^\s+files:\s*(\S+)/mu.exec(publishStep)?.[1];
+  assert.ok(downloadPath, 'artifact downloads need an explicit directory');
+  assert.equal(releaseAssets, `${downloadPath}/*.zip`);
 });
 
 test('PR template contains enforced GitNexus summary fields', () => {
@@ -826,59 +863,11 @@ test('Claude Harness workflow has a single portable entrypoint', () => {
   assert.match(workflow, /name:\s*'oss-harness-engineering-workflow'/u);
 });
 
-test('repo guard remains advisory and training-camp workflows are absent', () => {
-  const repoGuard = readFileSync('.github/workflows/repo-guard.yml', 'utf8');
-
-  assert.match(
-    repoGuard,
-    /runs-on:\s+(?:ubuntu-latest|\$\{\{\s*vars\.REPO_GUARD_RUNNER\s*\|\|\s*'ubuntu-latest'\s*\}\})/u,
-  );
-  assert.doesNotMatch(repoGuard, /repo-guard-intranet/u);
-  assert.doesNotMatch(repoGuard, /auto-merge|确认合并|认领|score:/u);
+test('training-camp workflows are absent', () => {
+  assert.throws(() => readFileSync('.github/workflows/repo-guard.yml', 'utf8'));
   assert.throws(() => readFileSync('.github/workflows/pr-auto-merge.yml', 'utf8'));
   assert.throws(() => readFileSync('.github/workflows/issue-claim.yml', 'utf8'));
   assert.throws(() => readFileSync('docs/progress.json', 'utf8'));
-});
-
-// actions/checkout refuses fork checkout under pull_request_target unless this
-// input is set, and it does not read the job-level allowlist. Without it Repo
-// Guard fails on every fork PR before the review step runs (#437).
-test('repo guard can check out fork PRs from allowlisted contributors', () => {
-  const repoGuard = readFileSync('.github/workflows/repo-guard.yml', 'utf8');
-  // Anchor to the checkout step's own block: a file-wide match would let an
-  // unrelated future checkout step satisfy these on the wrong step. Terminate
-  // on the next step's indentation rather than on a following `- uses:`, so
-  // rewriting the sibling step to `- name:` form does not make this fail with
-  // a misleading "no checkout step" message.
-  const checkoutStep = /- uses: actions\/checkout@[\s\S]*?(?=\n {6}- |$)/u.exec(repoGuard)?.[0];
-
-  assert.ok(checkoutStep, 'repo-guard has no actions/checkout step');
-  // Scoped to pull_request_target, not blanket-true: the trust argument for the
-  // opt-in only covers that path, and the issue_comment branch of the same step
-  // gates on the commenter instead of the PR author.
-  assert.match(
-    checkoutStep,
-    /allow-unsafe-pr-checkout:\s*\$\{\{\s*github\.event_name == 'pull_request_target'\s*\}\}/u,
-  );
-  assert.match(checkoutStep, /persist-credentials:\s*false/u);
-  // The safety argument depends on the fork path resolving to a fixed head SHA.
-  // Match the ternary branch, not the bare string: a branch ref or
-  // refs/pull/{n}/merge there would open a TOCTOU gap between the commit the
-  // gate admitted and the content actually checked out.
-  assert.match(
-    checkoutStep,
-    /github\.event_name == 'pull_request_target' && github\.event\.pull_request\.head\.sha/u,
-  );
-
-  // The opt-in is only defensible while the pull_request_target path stays
-  // gated on the PR author. Match the whole condition group in one pass: the
-  // allowlist names also appear in the issues and issue_comment gates, and
-  // asserting the operands separately stays green if the
-  // `pull_request_target &&` wrapper is dropped or the group is widened.
-  assert.match(
-    repoGuard,
-    /github\.event_name == 'pull_request_target' &&\s*\(\s*github\.event\.pull_request\.head\.repo\.full_name == github\.repository \|\|\s*contains\(fromJSON\([^)]*\), github\.event\.pull_request\.user\.login\)\s*\)/u,
-  );
 });
 
 test('agent prompts describe the OSS Harness review loop', () => {
@@ -891,7 +880,7 @@ test('agent prompts describe the OSS Harness review loop', () => {
       /Start from an Issue, Discussion, or maintainer-approved task description/u,
     );
     assert.match(prompt, /Open a PR to `develop`/u);
-    assert.match(prompt, /GitHub Actions, Contract Guard, Repo Guard, Codex, Copilot/u);
+    assert.match(prompt, /GitHub Actions, Contract Guard, Codex, Copilot/u);
     assert.match(prompt, /maintainers decide merge readiness/u);
   }
 });

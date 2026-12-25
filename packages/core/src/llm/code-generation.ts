@@ -1,8 +1,12 @@
+import { findMarkdownCodeFence } from '@frontagent/hallucination-guard/syntax';
+import { detectSyntaxLanguage } from '@frontagent/shared';
 import type { z } from 'zod';
 import type { Message } from '../types.js';
 import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
+  FACTUAL_CONTENT_DISCIPLINE,
+  LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
 import type { ErrorRecoveryPlan } from './schemas.js';
@@ -26,38 +30,21 @@ export interface CodeGenerationDeps {
   }) => Promise<T>;
 }
 
-function cleanGeneratedCode(code: string): string {
-  let cleaned = code;
+function cleanGeneratedCode(code: string, filePath: string): string {
+  const response = code.trim();
+  const fenced = response.match(/^(`{3,})[^`\r\n]*\r?\n([\s\S]*?)\r?\n\1$/);
+  const cleaned = fenced ? fenced[2].trim() : response;
+  const language = detectSyntaxLanguage(filePath);
 
-  cleaned = cleaned.replace(/^```[\w]*\n/m, '').replace(/\n```$/m, '');
-  cleaned = cleaned.replace(/\[TOOL_CALL\][\s\S]*?\[\/TOOL_CALL\]/g, '');
-
-  const lines = cleaned.split('\n');
-  let codeStartIndex = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (
-      line.startsWith('import ') ||
-      line.startsWith('export ') ||
-      line.startsWith('const ') ||
-      line.startsWith('let ') ||
-      line.startsWith('var ') ||
-      line.startsWith('function ') ||
-      line.startsWith('class ') ||
-      line.startsWith('interface ') ||
-      line.startsWith('type ') ||
-      line.startsWith('//') ||
-      line.startsWith('/*') ||
-      line.startsWith('{') ||
-      line.startsWith('<')
-    ) {
-      codeStartIndex = i;
-      break;
-    }
+  if (
+    (language === 'typescript' || language === 'javascript') &&
+    findMarkdownCodeFence(cleaned, filePath)
+  ) {
+    throw new Error(
+      'Markdown code fences remain in generated source; return one complete source file.',
+    );
   }
-
-  cleaned = lines.slice(codeStartIndex).join('\n');
-  return cleaned.trim();
+  return cleaned;
 }
 
 export async function generateCodeForFile(
@@ -83,10 +70,11 @@ export async function generateCodeForFile(
     : '';
   const skillContextInfo = options.skillContext ? `\n# 内容技能\n${options.skillContext}\n` : '';
 
+  const taskRequirementInfo = options.task.trim() ? `- 原始任务: ${options.task.trim()}\n` : '';
   const system = `你是一位经验丰富的软件工程师。直接输出代码，不要任何解释或 markdown 标记。
 
 # 任务
-- 文件: ${options.filePath}
+${taskRequirementInfo}- 文件: ${options.filePath}
 - 语言: ${options.language}
 - 要求: ${options.codeDescription}
 ${existingModulesInfo}
@@ -113,7 +101,11 @@ ${EXTERNAL_KNOWLEDGE_PROTOCOL}
 
 ${SECURITY_DISCIPLINE}
 
-${CODE_MINIMALISM_DISCIPLINE}`;
+${CODE_MINIMALISM_DISCIPLINE}
+
+${FACTUAL_CONTENT_DISCIPLINE}
+
+${LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE}`;
 
   const messages: Message[] = [
     {
@@ -123,7 +115,7 @@ ${CODE_MINIMALISM_DISCIPLINE}`;
   ];
 
   const code = await deps.generateText({ messages, system, temperature: 0.2 });
-  return cleanGeneratedCode(code);
+  return cleanGeneratedCode(code, options.filePath);
 }
 
 export async function analyzeCode(
@@ -156,6 +148,7 @@ ${options.code}
 
 export async function generateModifiedCode(
   options: {
+    task?: string;
     originalCode: string;
     changeDescription: string;
     filePath: string;
@@ -164,10 +157,11 @@ export async function generateModifiedCode(
   },
   deps: CodeGenerationDeps,
 ): Promise<string> {
+  const taskRequirementInfo = options.task?.trim() ? `- 原始任务: ${options.task.trim()}\n` : '';
   const system = `你是一位经验丰富的软件工程师。直接输出修改后的完整代码，不要任何解释或 markdown 标记。
 
 # 任务
-- 文件: ${options.filePath}
+${taskRequirementInfo}- 文件: ${options.filePath}
 - 语言: ${options.language}
 - 修改要求: ${options.changeDescription}
 ${options.skillContext ? `\n# 内容技能\n${options.skillContext}` : ''}
@@ -182,7 +176,11 @@ ${EXTERNAL_KNOWLEDGE_PROTOCOL}
 
 ${SECURITY_DISCIPLINE}
 
-${CODE_MINIMALISM_DISCIPLINE}`;
+${CODE_MINIMALISM_DISCIPLINE}
+
+${FACTUAL_CONTENT_DISCIPLINE}
+
+${LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE}`;
 
   const messages: Message[] = [
     {
@@ -192,7 +190,7 @@ ${CODE_MINIMALISM_DISCIPLINE}`;
   ];
 
   const code = await deps.generateText({ messages, system, temperature: 0.2 });
-  return cleanGeneratedCode(code);
+  return cleanGeneratedCode(code, options.filePath);
 }
 
 export function parseTypeScriptErrors(

@@ -16,6 +16,7 @@ import type {
   FilesenseNavigationIntent,
   SubAgentConfig,
 } from '../types.js';
+import { isTaskFileWriteStep, normalizeCollectedFilePath } from './helpers.js';
 import type { PhaseCheckDeps } from './phase-checks.js';
 import {
   checkMissingNpmDependencies,
@@ -23,6 +24,10 @@ import {
   runTypeCheck,
   shouldRunPhaseChecks,
 } from './phase-checks.js';
+import {
+  deriveTaskDeliveryContract,
+  enforceTaskDeliveryContractOnSteps,
+} from './task-delivery-contract.js';
 
 export interface StepCallbackDeps {
   contextManager: ContextManager;
@@ -40,7 +45,12 @@ export interface StepCallbackDeps {
 export function createOnStepComplete(
   deps: StepCallbackDeps,
   task: AgentTask,
-  executionContext: { collectedContext: { files: Map<string, string> } },
+  executionContext: {
+    collectedContext: {
+      files: Map<string, string>;
+      taskWrittenFiles?: Set<string>;
+    };
+  },
   validations: ValidationResult[],
 ): (step: ExecutionStep, output: ExecutorOutput) => void {
   return (step, output) => {
@@ -93,6 +103,16 @@ export function createOnStepComplete(
           executionContext.collectedContext.files.set(filePath, result.content as string);
           deps.debugLog(`[Agent] Added read file to context: ${filePath}`);
         }
+      }
+
+      if (
+        isTaskFileWriteStep(step) &&
+        typeof step.params.path === 'string' &&
+        step.params.path.trim()
+      ) {
+        executionContext.collectedContext.taskWrittenFiles?.add(
+          normalizeCollectedFilePath(step.params.path),
+        );
       }
 
       if (step.action === 'create_file' && step.params.path) {
@@ -182,7 +202,7 @@ export function createOnPhaseError(
     }
 
     const recoveryStepIds = recoveryPlan.recoverySteps.map(() => generateId('recovery-step'));
-    const recoverySteps: ExecutionStep[] = recoveryPlan.recoverySteps.map((step, idx) => ({
+    const rawRecoverySteps: ExecutionStep[] = recoveryPlan.recoverySteps.map((step, idx) => ({
       stepId: recoveryStepIds[idx],
       description: step.description,
       action: step.action as ActionType,
@@ -193,6 +213,10 @@ export function createOnPhaseError(
       status: 'pending' as const,
       phase: step.phase,
     }));
+    const recoverySteps = enforceTaskDeliveryContractOnSteps(
+      rawRecoverySteps,
+      deriveTaskDeliveryContract(task),
+    );
 
     deps.debugLog(`[Agent] Generated ${recoverySteps.length} recovery steps`);
     deps.emitStatus(`恢复计划生成完成：${phase}`, `恢复步骤 ${recoverySteps.length} 个`);

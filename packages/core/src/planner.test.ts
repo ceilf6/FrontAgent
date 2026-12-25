@@ -148,8 +148,13 @@ describe('Planner query tasks', () => {
       [],
     );
 
-    expect(result.plan?.steps).toHaveLength(1);
+    expect(result.plan?.steps).toHaveLength(2);
     expect(result.plan?.steps[0]).toMatchObject({
+      tool: 'filesense_navigate',
+      phase: 'preparation',
+      params: { paths: ['.'] },
+    });
+    expect(result.plan?.steps[1]).toMatchObject({
       action: 'search_code',
       tool: 'search_code',
       params: { query: '读取 README.md 并总结', maxResults: 20 },
@@ -704,6 +709,103 @@ describe('Planner edge cases', () => {
       (s) => s.phase?.includes('仓库管理') || s.phase?.includes('repository'),
     );
     expect(hasRepoPhase).toBe(false);
+  });
+
+  it('allows zero-step plans and strips unrequested file writes and git/PR steps for inline snippet queries (#490-#495)', async () => {
+    const planner = createPlanner({ useLLM: true });
+    mockLLMGeneratePlan(planner, async () => ({
+      summary: 'Generate compact empty-state snippet',
+      steps: [
+        {
+          description: 'Create index.html',
+          action: 'create_file',
+          tool: 'create_file',
+          phase: '阶段2-创建',
+          params: defaultParams({ path: 'index.html', codeDescription: 'empty state' }),
+          reasoning: 'unrequested file write',
+          needsCodeGeneration: true,
+        },
+        {
+          description: 'Commit and open PR',
+          action: 'run_command',
+          tool: 'run_command',
+          phase: '阶段7-仓库管理',
+          params: defaultParams({ command: 'git commit -m "init" && gh pr create' }),
+          reasoning: 'unrequested repo management',
+          needsCodeGeneration: false,
+        },
+      ],
+      risks: [],
+      alternatives: [],
+    }));
+
+    const result = await planner.plan(
+      createTask({
+        type: 'query',
+        description: 'Give me a compact empty-state HTML snippet.',
+      }),
+      emptyContext(),
+      [],
+    );
+
+    expect(result.plan).toBeDefined();
+    expect(result.plan!.steps).toEqual([]);
+  });
+
+  it('returns an empty rule-based plan instead of local code search for self-contained inline snippet queries', async () => {
+    const planner = createPlanner({ useLLM: false });
+    const result = await planner.plan(
+      createTask({
+        type: 'query',
+        description: 'Return just the setup notice HTML in chat.',
+        context: { workingDirectory: '/project' },
+      }),
+      emptyContext(),
+      [],
+    );
+
+    expect(result.plan).toBeDefined();
+    expect(result.plan!.steps).toEqual([]);
+  });
+
+  it('strips LLM-generated git/PR steps on query tasks when the user did not ask for repository submission (#494)', async () => {
+    const planner = createPlanner({ useLLM: true });
+    mockLLMGeneratePlan(planner, async () => ({
+      summary: 'Create offline flyer',
+      steps: [
+        {
+          description: 'Create flyer.html',
+          action: 'create_file',
+          tool: 'create_file',
+          phase: '阶段2-创建',
+          params: defaultParams({ path: 'flyer.html', codeDescription: 'open day flyer' }),
+          reasoning: 'requested offline flyer',
+          needsCodeGeneration: true,
+        },
+        {
+          description: 'Open PR',
+          action: 'run_command',
+          tool: 'run_command',
+          phase: '阶段7-仓库管理',
+          params: defaultParams({ command: 'gh pr create --title "flyer"' }),
+          reasoning: 'unrequested PR',
+          needsCodeGeneration: false,
+        },
+      ],
+      risks: [],
+      alternatives: [],
+    }));
+
+    const result = await planner.plan(
+      createTask({
+        type: 'query',
+        description: 'Create an offline HTML flyer for a studio open day on May 8 from 1 to 4 p.m.',
+      }),
+      emptyContext(),
+      [],
+    );
+
+    expect(result.plan!.steps.map((s) => s.action)).toEqual(['create_file']);
   });
   // PLACEHOLDER_CHUNK10
 

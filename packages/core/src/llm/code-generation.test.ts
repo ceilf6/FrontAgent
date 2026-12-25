@@ -7,8 +7,60 @@ import {
 import {
   CODE_MINIMALISM_DISCIPLINE,
   EXTERNAL_KNOWLEDGE_PROTOCOL,
+  FACTUAL_CONTENT_DISCIPLINE,
+  LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE,
   SECURITY_DISCIPLINE,
 } from './prompts.js';
+
+describe.each(['create', 'modify'] as const)('%s generated source', (operation) => {
+  function generate(response: string, filePath = 'a.ts') {
+    const deps = {
+      debugLog: () => {},
+      debugWarn: () => {},
+      debugError: () => {},
+      generateText: async () => response,
+      generateObject: async () => {
+        throw new Error('Unexpected object generation');
+      },
+    };
+    return operation === 'create'
+      ? generateCodeForFile(
+          { task: 'test', filePath, codeDescription: 'test', context: '', language: 'typescript' },
+          deps,
+        )
+      : generateModifiedCode(
+          { originalCode: '', changeDescription: 'test', filePath, language: 'typescript' },
+          deps,
+        );
+  }
+
+  it.each([
+    '```ts\nexport const a = 1;\n```\n```ts\nexport const b = 2;\n```',
+    'Here is the code:\n```ts\nexport const a = 1;\n```',
+    '```ts\nexport const a = 1;\n```\nPlease check this implementation.',
+    'export const a = 1;\n```ts\nexport const b = 2;\n```',
+    '```ts\nexport const a = 1;',
+  ])('rejects ambiguous or incomplete Markdown responses: %s', async (response) => {
+    await expect(generate(response)).rejects.toThrow(/Markdown code fences/);
+  });
+
+  it.each(['\n', '\r\n'])('unwraps one complete fenced block with %j endings', async (eol) => {
+    const code = ["'use client';", 'export const a = 1;'].join(eol);
+    await expect(generate(`  \n\`\`\`typescript${eol}${code}${eol}\`\`\`\n`)).resolves.toBe(code);
+  });
+
+  it.each([
+    "'use client';\nexport const a = 1;",
+    '/*\n```ts\nconst example = 1;\n```\n*/\nexport const a = 1;',
+    'export const a = 1; /*\n```ts\nconst example = 1;\n```\n*/',
+    'export const text = "```ts";',
+    'export const text = `before\n\\`\\`\\`ts\nexample\n\\`\\`\\`\nafter`;',
+    'export const view = <pre>\n```ts\nexample\n```\n</pre>;',
+  ])('preserves source text, including literal backticks: %s', async (code) => {
+    await expect(generate(code, 'a.tsx')).resolves.toBe(code);
+    await expect(generate(`\`\`\`tsx\n${code}\n\`\`\``, 'a.tsx')).resolves.toBe(code);
+  });
+});
 
 describe('parseTypeScriptErrors', () => {
   it('parses standard tsc error format (parentheses)', () => {
@@ -265,6 +317,55 @@ describe('code-generation system prompts', () => {
     const system = captured.value ?? '';
     expect(system).toContain(CODE_MINIMALISM_DISCIPLINE);
     for (const phrase of MINIMALISM_KEY_PHRASES) {
+      expect(system).toContain(phrase);
+    }
+  });
+
+  const FACTUAL_KEY_PHRASES = ['不编造真实感业务事实', '中性占位', 'withheld', '按用户要求填充'];
+
+  it('generateCodeForFile forwards original task requirements and injects FACTUAL_CONTENT_DISCIPLINE', async () => {
+    const captured: { value?: string } = {};
+    const task =
+      'The short record below has all material for this task. Review details are withheld until user proceeds.';
+    await generateCodeForFile(
+      {
+        task,
+        filePath: 'preview.html',
+        codeDescription: 'render three preview sections',
+        context: '',
+        language: 'html',
+      },
+      makeDeps(captured),
+    );
+
+    const system = captured.value ?? '';
+    expect(system).toContain(task);
+    expect(system).toContain(FACTUAL_CONTENT_DISCIPLINE);
+    for (const phrase of FACTUAL_KEY_PHRASES) {
+      expect(system).toContain(phrase);
+    }
+  });
+
+  it('generateModifiedCode injects FACTUAL_CONTENT_DISCIPLINE into its system prompt', async () => {
+    const captured: { value?: string } = {};
+    await generateModifiedCode(
+      {
+        task: 'Update only the French heading and keep lang="fr".',
+        originalCode: '<section id="review"></section>',
+        changeDescription: 'keep review details hidden until user proceeds',
+        filePath: 'preview.html',
+        language: 'html',
+      },
+      makeDeps(captured),
+    );
+
+    const system = captured.value ?? '';
+    expect(system).toContain('Update only the French heading and keep lang="fr".');
+    expect(system).toContain(FACTUAL_CONTENT_DISCIPLINE);
+    expect(system).toContain(LANGUAGE_AND_COPY_FIDELITY_DISCIPLINE);
+    expect(system).toContain('no booking required');
+    expect(system).toContain('Open PDF');
+    for (const phrase of FACTUAL_KEY_PHRASES) {
       expect(system).toContain(phrase);
     }
   });

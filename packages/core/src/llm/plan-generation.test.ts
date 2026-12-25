@@ -615,6 +615,8 @@ describe('external-knowledge protocol injection into planner system prompts', ()
     expect(outlineSystem).toContain(EXTERNAL_KNOWLEDGE_PROTOCOL);
     expect(outlineSystem).toContain('不熟悉');
     expect(outlineSystem).toContain('无需 web_fetch');
+    expect(outlineSystem).toContain('stepOutlines: []');
+    expect(outlineSystem).toContain('仅当用户明确要求执行 Git 提交');
   });
 
   it('injects the protocol into the single-phase system prompt (via fallback path)', async () => {

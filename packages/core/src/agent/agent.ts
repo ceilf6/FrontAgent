@@ -44,6 +44,7 @@ import { gatherRequestedContext } from './context-gathering.js';
 import { cleanEventErrors, cleanStepError, cleanValidationError } from './event-errors.js';
 import { createExecutionCallbacks } from './execution-callbacks.js';
 import { FactsUpdateFlusher } from './facts-update-flush.js';
+import { normalizeCollectedFilePath } from './helpers.js';
 import { persistMemory, preloadMemory } from './memory-lifecycle.js';
 import { prepareProjectPlanningContext } from './project-prescan-preparation.js';
 import { prepareTaskExecutionSetup } from './task-execution-setup.js';
@@ -647,6 +648,9 @@ export class FrontAgent {
         for (const [filePath, content] of Object.entries(resume.files ?? {})) {
           context.collectedContext.files.set(filePath, content);
         }
+        for (const filePath of resume.taskWrittenFiles ?? []) {
+          context.collectedContext.taskWrittenFiles?.add(normalizeCollectedFilePath(filePath));
+        }
 
         // 已完成步骤保留，running/failed 重置为 pending 以便重试
         executionPlan = {
@@ -917,6 +921,10 @@ export class FrontAgent {
       messages: [...context.messages],
       factsSnapshot: this.contextManager.exportFactsSnapshot(this.currentTaskId),
       files: Object.fromEntries(context.collectedContext.files),
+      ...(context.collectedContext.taskWrittenFiles &&
+      context.collectedContext.taskWrittenFiles.size > 0
+        ? { taskWrittenFiles: Array.from(context.collectedContext.taskWrittenFiles) }
+        : {}),
     };
   }
 

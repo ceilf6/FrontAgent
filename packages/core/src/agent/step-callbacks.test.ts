@@ -7,12 +7,13 @@ import {
   createOnStepComplete,
 } from './step-callbacks.js';
 
-function makeTask(): AgentTask {
+function makeTask(overrides: Partial<AgentTask> = {}): AgentTask {
   return {
     id: 'task-1',
-    type: 'code',
+    type: 'code' as AgentTask['type'],
     description: 'Build feature',
     context: { workingDirectory: '/repo' },
+    ...overrides,
   };
 }
 
@@ -228,6 +229,45 @@ describe('createOnStepComplete', () => {
     expect(validations).toEqual([output.validation]);
     expect(deps.contextManager.addExecutedStep).toHaveBeenCalledWith(task.id, step);
     expect(files.size).toBe(0);
+  });
+
+  it('tracks normalized taskWrittenFiles on successful file writes and keeps them across later reads', () => {
+    const deps = makeDeps();
+    const task = makeTask();
+    const validations: ValidationResult[] = [];
+    const files = new Map<string, string>();
+    const taskWrittenFiles = new Set<string>();
+    const onStepComplete = createOnStepComplete(
+      // biome-ignore lint/suspicious/noExplicitAny: structural fake for contract test
+      deps as any,
+      task,
+      { collectedContext: { files, taskWrittenFiles } },
+      validations,
+    );
+
+    const createStep = makeStep({
+      action: 'create_file',
+      tool: 'create_file',
+      params: { path: './preview.html', content: '<main></main>' },
+    });
+    onStepComplete(createStep, makeOutput({ success: true, output: { content: '<main></main>' } }));
+
+    const readStep = makeStep({
+      action: 'read_file',
+      tool: 'read_file',
+      params: { path: 'preview.html' },
+    });
+    onStepComplete(readStep, makeOutput({ success: true, output: { content: '<main></main>' } }));
+
+    const failedWriteStep = makeStep({
+      action: 'apply_patch',
+      tool: 'apply_patch',
+      params: { path: 'src/untouched.ts' },
+    });
+    onStepComplete(failedWriteStep, makeOutput({ success: false, error: 'permission denied' }));
+
+    expect(taskWrittenFiles.has('preview.html')).toBe(true);
+    expect(taskWrittenFiles.has('src/untouched.ts')).toBe(false);
   });
 
   it('falls back to "Unknown error" when a failed step has no error message', () => {
@@ -456,6 +496,48 @@ describe('createOnPhaseError', () => {
     expect(result[1].stepId).not.toBe(result[0].stepId);
     expect(result[1].dependencies).toEqual([result[0].stepId]);
     expect(deps.emitStatus).toHaveBeenCalledWith('恢复计划生成完成：实现', '恢复步骤 2 个');
+  });
+
+  it('filters out file-write and git/PR recovery steps when the query task is inline-only (#490-#495)', async () => {
+    const deps = makeDeps();
+    deps.llmService.analyzeErrorsAndGenerateRecovery.mockResolvedValue(
+      makeRecoveryPlan({
+        canRecover: true,
+        recoverySteps: [
+          {
+            description: 'read existing card',
+            action: 'read_file',
+            tool: 'read_file',
+            params: { path: 'src/card.html' },
+            phase: '阶段1-分析',
+          },
+          {
+            description: 'write unrequested file',
+            action: 'create_file',
+            tool: 'create_file',
+            params: { path: 'swatch-note.html' },
+            phase: '阶段2-创建',
+          },
+          {
+            description: 'push branch',
+            action: 'run_command',
+            tool: 'run_command',
+            params: { command: 'git push -u origin main' },
+            phase: '阶段7-仓库管理',
+          },
+        ],
+      }),
+    );
+
+    const inlineTask = makeTask({
+      type: 'query',
+      description: 'Return the corrected HTML paragraph in chat to paste into the card.',
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: structural fake for contract test
+    const result = await createOnPhaseError(deps as any, inlineTask)('阶段1-分析', []);
+
+    expect(result.map((s) => s.action)).toEqual(['read_file']);
+    expect(result[0]?.dependencies).toEqual([]);
   });
 });
 
